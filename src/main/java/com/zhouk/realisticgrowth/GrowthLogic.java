@@ -166,6 +166,27 @@ public final class GrowthLogic {
         dataOf(level, pos).remove(pos.asLong());
     }
 
+    /**
+     * 外部手段（浇水、肥料之类）给这株作物补一段有效生长时间。
+     *
+     * <p>不直接改 age，避免和计时器算出来的阶段打架；补完立刻结算一次。
+     *
+     * @return false 表示这个位置不是受管作物，调用方应当走自己的逻辑
+     */
+    public static boolean addGrowthTicks(ServerLevel level, BlockPos pos, long ticks) {
+        BlockState state = level.getBlockState(pos);
+        long total = targetTicks(BuiltInRegistries.BLOCK.getKey(state.getBlock()));
+        if (total <= 0L || ticks <= 0L) {
+            return false;
+        }
+        GrowthData data = dataOf(level, pos);
+        GrowthRecord record = data.getOrCreate(pos.asLong(), level.getGameTime());
+        record.growTicks = Math.min(total, record.growTicks + ticks);
+        record.lastCheck = level.getGameTime();
+        onScheduledTick(level, pos, state);
+        return true;
+    }
+
     private static void scheduleNext(ServerLevel level, BlockPos pos, BlockState state) {
         long total = targetTicks(BuiltInRegistries.BLOCK.getKey(state.getBlock()));
         if (total <= 0L) {
