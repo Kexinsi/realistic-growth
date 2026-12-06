@@ -7,6 +7,7 @@ import net.neoforged.neoforge.attachment.AttachmentType;
 import net.neoforged.neoforge.common.NeoForge;
 import net.neoforged.neoforge.event.entity.player.BonemealEvent;
 import net.neoforged.neoforge.event.level.BlockEvent;
+import net.neoforged.neoforge.event.level.ChunkEvent;
 import net.neoforged.neoforge.registries.DeferredRegister;
 import net.neoforged.neoforge.registries.NeoForgeRegistries;
 
@@ -37,6 +38,17 @@ public final class RealisticGrowth {
         NeoForge.EVENT_BUS.addListener(this::onPlace);
         NeoForge.EVENT_BUS.addListener(this::onBonemeal);
         NeoForge.EVENT_BUS.addListener(this::onBlockBreak);
+        NeoForge.EVENT_BUS.addListener(this::onChunkLoad);
+    }
+
+    /** 区块加载时清掉已经不是作物的残留记录，防止越积越多。 */
+    private void onChunkLoad(ChunkEvent.Load event) {
+        if (event.getLevel() instanceof ServerLevel level) {
+            GrowthData data = event.getChunk().getData(GROWTH.get());
+            if (data.size() > 0) {
+                data.prune(event.getChunk());
+            }
+        }
     }
 
     private void onPlace(BlockEvent.EntityPlaceEvent event) {
@@ -50,6 +62,10 @@ public final class RealisticGrowth {
             return;
         }
         if (!GrowthLogic.isManaged(event.getState())) {
+            return;
+        }
+        if (!GrowthLogic.hasAge(event.getState())) {
+            // 树苗没有阶段，骨粉交回原版处理
             return;
         }
         // 原版骨粉会随机跳 2 到 5 阶，这里接管成固定一阶，避免绕过计时

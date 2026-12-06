@@ -4,6 +4,7 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.world.level.block.SaplingBlock;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.properties.IntegerProperty;
 import net.minecraft.world.level.block.state.properties.Property;
@@ -41,6 +42,11 @@ public final class GrowthLogic {
 
     public static boolean isManaged(BlockState state) {
         return targetTicks(BuiltInRegistries.BLOCK.getKey(state.getBlock())) > 0L;
+    }
+
+    /** 有没有 age 属性。树苗没有，骨粉仍走原版。 */
+    public static boolean hasAge(BlockState state) {
+        return ageProperty(state) != null;
     }
 
     private static GrowthData dataOf(ServerLevel level, BlockPos pos) {
@@ -109,6 +115,15 @@ public final class GrowthLogic {
 
         IntegerProperty ageProperty = ageProperty(state);
         if (ageProperty == null) {
+            // 树苗没有 age，到点直接长成整棵树
+            if (state.getBlock() instanceof SaplingBlock sapling) {
+                if (record.growTicks >= total) {
+                    sapling.advanceTree(level, pos, state, level.getRandom());
+                    data.remove(pos.asLong());
+                } else {
+                    scheduleNext(level, pos, state);
+                }
+            }
             return true;
         }
         int maxAge = maxAge(ageProperty);
@@ -152,14 +167,19 @@ public final class GrowthLogic {
     }
 
     private static void scheduleNext(ServerLevel level, BlockPos pos, BlockState state) {
-        IntegerProperty ageProperty = ageProperty(state);
         long total = targetTicks(BuiltInRegistries.BLOCK.getKey(state.getBlock()));
-        if (ageProperty == null || total <= 0L) {
+        if (total <= 0L) {
             return;
         }
-        int maxAge = Math.max(1, maxAge(ageProperty));
-        long step = Math.max(1L, total / maxAge);
-        long delay = Math.min(step, MAX_INTERVAL);
+        IntegerProperty ageProperty = ageProperty(state);
+        long delay;
+        if (ageProperty == null) {
+            // 树苗这类没有阶段，按整天来查
+            delay = Math.min(total, MAX_INTERVAL);
+        } else {
+            int maxAge = Math.max(1, maxAge(ageProperty));
+            delay = Math.min(Math.max(1L, total / maxAge), MAX_INTERVAL);
+        }
         level.scheduleTick(pos, state.getBlock(), (int) Math.max(1L, delay));
     }
 

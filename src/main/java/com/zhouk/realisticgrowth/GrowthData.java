@@ -1,12 +1,15 @@
 package com.zhouk.realisticgrowth;
 
+import net.minecraft.core.BlockPos;
 import net.minecraft.core.HolderLookup;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;
 import net.minecraft.nbt.Tag;
+import net.minecraft.world.level.chunk.ChunkAccess;
 import net.neoforged.neoforge.common.util.INBTSerializable;
 
 import java.util.HashMap;
+import java.util.Iterator;
 import java.util.Map;
 
 /**
@@ -32,6 +35,23 @@ public final class GrowthData implements INBTSerializable<CompoundTag> {
 
     public int size() {
         return records.size();
+    }
+
+    /**
+     * 区块加载时清扫一遍：位置上已经不是受管作物的记录直接删掉。
+     *
+     * <p>方块被炸掉、被活塞推走、被命令替换这些情况不会触发破坏事件，
+     * 记录会一直留着，靠这次清扫兜底。
+     */
+    public void prune(ChunkAccess chunk) {
+        Iterator<Map.Entry<Long, GrowthRecord>> iterator = records.entrySet().iterator();
+        while (iterator.hasNext()) {
+            Map.Entry<Long, GrowthRecord> entry = iterator.next();
+            BlockPos pos = BlockPos.of(entry.getKey());
+            if (!GrowthLogic.isManaged(chunk.getBlockState(pos))) {
+                iterator.remove();
+            }
+        }
     }
 
     @Override
