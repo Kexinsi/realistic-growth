@@ -4,7 +4,7 @@
   "package": "com.zhouk.realisticgrowth.mixin",
   "compatibilityLevel": "JAVA_21",
   "mixins": [
-    "SaplingBlockMixin"
+    "BlockStateBaseMixin"
   ],
   "injectors": {
     "defaultRequire": 1

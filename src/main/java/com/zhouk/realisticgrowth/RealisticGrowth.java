@@ -1,44 +1,65 @@
 package com.zhouk.realisticgrowth;
 
-import net.minecraft.core.registries.BuiltInRegistries;
-import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerLevel;
 import net.neoforged.bus.api.IEventBus;
 import net.neoforged.fml.common.Mod;
+import net.neoforged.neoforge.attachment.AttachmentType;
 import net.neoforged.neoforge.common.NeoForge;
-import net.neoforged.neoforge.event.level.block.CropGrowEvent;
+import net.neoforged.neoforge.event.entity.player.BonemealEvent;
+import net.neoforged.neoforge.event.level.BlockEvent;
+import net.neoforged.neoforge.registries.DeferredRegister;
+import net.neoforged.neoforge.registries.NeoForgeRegistries;
+
+import java.util.function.Supplier;
 
 /**
  * 更加真实的生长周期。
  *
- * <p>把作物的成熟时间拉到现实周期（按 96/365 折算成游戏天）。
- * 做法是概率放行：原版每次随机 tick 决定要长的时候，这里再掷一次骰子，
- * 掷不中就不长。目标天数是 N，放行概率就是 1/N。
- *
- * <p>树苗没有 age，走不到这个事件，由 {@code SaplingBlockMixin} 单独处理。
+ * <p>作物和树苗的目标天数写在 jar 内置的 {@code crop_days.json} 里。
+ * 种下时按目标天数排计划刻，之后按游戏时间推进阶段，不再靠随机刻掷骰子；
+ * 季节不可长的那段时间不计入有效生长期，所以冬天是停表的。
  */
 @Mod(RealisticGrowth.MOD_ID)
 public final class RealisticGrowth {
     public static final String MOD_ID = "realistic_growth";
 
+    public static final DeferredRegister<AttachmentType<?>> ATTACHMENTS =
+            DeferredRegister.create(NeoForgeRegistries.Keys.ATTACHMENT_TYPES, MOD_ID);
+
+    /** 挂在每个区块上的生长账本。 */
+    public static final Supplier<AttachmentType<GrowthData>> GROWTH =
+            ATTACHMENTS.register("growth", () -> AttachmentType.serializable(GrowthData::new).build());
+
     public RealisticGrowth(IEventBus modBus) {
         CropDays.load();
-        NeoForge.EVENT_BUS.addListener(this::onCropGrow);
+        ATTACHMENTS.register(modBus);
+
+        NeoForge.EVENT_BUS.addListener(this::onPlace);
+        NeoForge.EVENT_BUS.addListener(this::onBonemeal);
+        NeoForge.EVENT_BUS.addListener(this::onBlockBreak);
     }
 
-    private void onCropGrow(CropGrowEvent.Pre event) {
+    private void onPlace(BlockEvent.EntityPlaceEvent event) {
+        if (event.getLevel() instanceof ServerLevel level) {
+            GrowthLogic.begin(level, event.getPos(), event.getPlacedBlock());
+        }
+    }
+
+    private void onBonemeal(BonemealEvent event) {
         if (!(event.getLevel() instanceof ServerLevel level)) {
             return;
         }
-        ResourceLocation id = BuiltInRegistries.BLOCK.getKey(event.getState().getBlock());
-        double days = CropDays.cropDays(id);
-        if (days <= 0.0D) {
+        if (!GrowthLogic.isManaged(event.getState())) {
             return;
         }
-        // 原版大约 1 游戏天成熟，目标 N 天，就只放行 1/N 次
-        double chance = 1.0D / days;
-        if (level.getRandom().nextDouble() > chance) {
-            event.setResult(CropGrowEvent.Pre.Result.DO_NOT_GROW);
+        // 原版骨粉会随机跳 2 到 5 阶，这里接管成固定一阶，避免绕过计时
+        event.setCanceled(true);
+        GrowthLogic.applyBonemeal(level, event.getPos(), event.getState());
+    }
+
+    private void onBlockBreak(BlockEvent.BreakEvent event) {
+        if (event.getLevel() instanceof ServerLevel level) {
+            GrowthLogic.forget(level, event.getPos());
         }
     }
 }
